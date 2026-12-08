@@ -1,155 +1,167 @@
-# Property Value Studio — Real Estate Price Prediction POC
+# Property Value Studio — Real Estate Price Prediction
 
-POC для прогнозування цін нерухомості: **FastAPI** (Python, sklearn/XGBoost/LightGBM) бекенд
-+ **React (Vite)** фронтенд. Streamlit і Flask навмисно не використовуються.
+Proof-of-concept system that predicts residential property prices. It covers the whole
+data science lifecycle: data loading → exploratory analysis → feature engineering →
+training and comparing tree-based models → REST API → interactive web UI → Docker.
 
-## Структура проєкту
+**Stack:** FastAPI · scikit-learn · XGBoost · LightGBM · React (Vite) · Plotly · Docker · pytest
+
+## Features
+
+- **Data sources:** synthetic generator (~20k properties, 53 columns), Kaggle presets,
+  CSV by URL or file upload with automatic schema normalization.
+- **EDA:** missing values, IQR outliers with a comparison of treatment strategies,
+  correlations, PCA, static Matplotlib/Seaborn report.
+- **Training:** Random Forest, XGBoost or LightGBM inside one scikit-learn `Pipeline`;
+  hold-out split and optional K-fold cross-validation; feature importance.
+- **Prediction:** single property or batch CSV with export, ±5% market band.
+- **Analytics:** actual vs. predicted, numeric and categorical sensitivity analysis,
+  aggregation by category.
+
+## Results
+
+| Dataset | Best model | R² | MAPE |
+|---|---|---|---|
+| Synthetic (20,000 properties) | LightGBM | 0.943 (CV 0.939 ± 0.004) | 10.8% |
+| Kaggle *Housing Price Prediction* (545 properties) | XGBoost, 300 trees, depth 3 | 0.657 | 20.6% |
+
+XGBoost is close to LightGBM on synthetic data (R² 0.940), Random Forest is clearly weaker
+(0.828). Removing price "outliers" hurts quality (R² 0.94 → 0.86) because they are real
+expensive properties, not errors.
+
+## Data
+
+### Synthetic dataset
+
+`backend/data/generate_data.py` creates properties in 20 US cities: location, size, rooms,
+age, type and condition, amenities (pool, basement, garden, fireplace, view, solar),
+neighborhood quality (school, safety, walkability, crime) and economic variables
+(income, mortgage rate, unemployment, property tax).
+
+The price is generated with a known nonlinear formula: city base $/sqft × area^0.92,
+type/condition multipliers, a bedrooms × bathrooms interaction, an age penalty offset by
+renovation, a stronger pool effect in warm cities, neighborhood and distance effects,
+log-normal noise and ~1.5% outliers. `num_photos` is a pure noise feature used to check that
+the model ignores it. 2–6% of values in several columns are missing on purpose.
+
+### Kaggle datasets
+
+| Preset | Kaggle slug |
+|---|---|
+| Housing Price Prediction | `harishkumardatalab/housing-price-prediction` |
+| Vietnam Housing Dataset 2024 | `nguyentiennhan/vietnam-housing-dataset-2024` |
+
+Any other dataset can be loaded by its Kaggle URL or `owner/dataset` slug. Kaggle API
+credentials are required: copy `backend/.env.example` to `backend/.env` and fill in
+`KAGGLE_USERNAME` and `KAGGLE_KEY` (Kaggle → Settings → API → *Create New Token*).
+
+## ML pipeline
+
+```
+Pipeline([
+    ("preprocess", ColumnTransformer([
+        numeric:     SimpleImputer(median) → [IQRClipper] → StandardScaler
+        categorical: SimpleImputer(most_frequent) → OneHotEncoder(handle_unknown="ignore")
+    ])),
+    ("model", RandomForestRegressor | XGBRegressor | LGBMRegressor),
+])
+```
+
+- The same pipeline is used for training and prediction, so there is no train/serve skew
+  and no data leakage.
+- Outlier treatment (optional) is applied **only to the training part** (and training folds
+  in CV); the test set stays untouched.
+- The trained model is saved with `joblib` to `backend/models/`.
+
+## Project structure
 
 ```
 project1_real_estate_price_prediction/
 ├── backend/
-│   ├── app.py                  # FastAPI: усі REST-ендпоінти
-│   ├── data/
-│   │   └── generate_data.py    # генерація ~20k синтетичних об'єктів, 50+ колонок
+│   ├── app.py               # FastAPI: all REST endpoints
+│   ├── data/                # synthetic generator, Kaggle loader, schema normalization
 │   ├── ml/
-│   │   ├── preprocessing.py    # ColumnTransformer / Pipeline
-│   │   ├── train.py            # тренування RF/XGB/LGBM, hold-out + K-fold CV
-│   │   ├── predict.py          # single/batch inference
-│   │   ├── sensitivity.py      # числова та категоріальна чутливість
-│   │   ├── aggregation.py      # агрегація по категоріях
-│   │   └── eda.py              # summary, пропуски, IQR-викиди, кореляція, PCA
-│   ├── models/                 # model.joblib + meta.joblib (після тренування)
-│   ├── tests/test_basic.py     # pytest: генерація, тренування, прогноз, EDA
+│   │   ├── preprocessing.py # ColumnTransformer / Pipeline, IQR clipper
+│   │   ├── train.py         # RF / XGBoost / LightGBM, hold-out + K-fold CV
+│   │   ├── predict.py       # single and batch inference
+│   │   ├── sensitivity.py   # numeric and categorical sensitivity
+│   │   ├── aggregation.py   # aggregation by category
+│   │   └── eda.py           # summary, missing values, outliers, correlation, PCA
+│   ├── tests/test_basic.py  # pytest suite
 │   ├── requirements.txt
 │   └── Dockerfile
-├── frontend/                   # React + Vite
+├── frontend/                # React + Vite + Plotly
 │   └── src/
-│       ├── api/client.js       # fetch-клієнт до FastAPI
-│       ├── components/         # Plot.jsx (Plotly), MetricCard.jsx
-│       └── pages/               # EDAPage, TrainingPage, PredictionPage, AnalyticsPage
+│       ├── api/client.js
+│       ├── components/
+│       └── pages/           # EDA, Training, Prediction, Analytics
 ├── docker-compose.yml
 └── README.md
 ```
 
-## Швидкий старт (без Docker)
+## Getting started
 
-### 1. Backend
+### Docker (recommended)
+
+```bash
+cp backend/.env.example backend/.env   # optional: only needed for Kaggle datasets
+docker compose up --build
+```
+
+- UI: http://localhost:4173
+- API docs (Swagger): http://localhost:8000/docs
+
+### Local development
+
+Backend (Python 3.11+):
 
 ```bash
 cd backend
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+python -m venv .venv
+.venv\Scripts\activate            # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-
-python data/generate_data.py --n 20000     # генерує backend/data/properties.csv
-
-pytest tests/ -v                           # автотести
-
-python -m uvicorn app:app --reload --port 8000  # API на http://localhost:8000
+python -m pytest tests -v
+python -m uvicorn app:app --reload --port 8000
 ```
 
-Документація Swagger: `http://localhost:8000/docs`.
-
-### 2. Frontend
+Frontend (Node 20+), in a second terminal:
 
 ```bash
 cd frontend
 npm install
-npm run dev                                 # http://localhost:5173
+npm run dev                        # http://localhost:5173
 ```
 
-Vite dev-сервер проксує `/api/*` на `http://localhost:8000` (див. `vite.config.js`).
-Для іншої адреси бекенда — скопіюйте `.env.example` у `.env` і змініть `VITE_API_URL`.
+The Vite dev server proxies `/api/*` to `http://localhost:8000`.
 
-### 3. Docker (обидва сервіси одразу)
+## API
 
-```bash
-docker compose up --build
-```
-
-Backend: `http://localhost:8000`, frontend: `http://localhost:4173`.
-
-## Дані
-
-`generate_data.py` створює ~20 000 об'єктів у 20 містах США з **53 колонками**:
-геолокація, фізичні характеристики (площа, кімнати, вік), тип/стан, amenities
-(pool/basement/garden/fireplace/view/solar), якість сусідства (school/safety/
-walkability score, crime rate), економічні змінні (income, mortgage rate,
-unemployment, property tax) + навмисно нерелевантна фіча (`num_photos`) для
-перевірки, що модель її не переоцінює.
-
-**Ціна** генерується нелінійно: `city_base_$/sqft × area^0.92` як основа, з
-мультиплікативними ефектами типу/стану/кухні, взаємодією bedrooms×bathrooms,
-насичувальним штрафом за вік (компенсованим ремонтом), посиленим ефектом
-басейну в теплих містах, логарифмічним бонусом за якість сусідства, ефектом
-відстані до центру, макро-множником (дохід/ставка) + мультиплікативний
-log-normal шум і ~1.5% викидів (проблемні/люксові продажі). Ніяка фіча не
-є прямою похідною price (без leakage).
-
-Датасет також містить керовану частку пропусків (MCAR, кілька колонок,
-2–6%) — пайплайн обробляє їх через `SimpleImputer` (медіана/мода).
-
-## ML-пайплайн
-
-`sklearn.Pipeline([("preprocess", ColumnTransformer(...)), ("model", estimator)])`
-
-- Числові: `SimpleImputer(median)` → `StandardScaler`
-- Категоріальні: `SimpleImputer(most_frequent)` → `OneHotEncoder(handle_unknown="ignore")`
-- Викиди (опційно, вибір у UI): `IQRClipper` — обрізання числових ознак до
-  меж `[Q1−k·IQR, Q3+k·IQR]` всередині пайплайна, та/або видалення рядків з
-  викидами ціни. Застосовується **лише до train-частини** (і train-фолдів CV),
-  тестова вибірка не змінюється.
-- Модель: `RandomForestRegressor` / `XGBRegressor` / `LGBMRegressor` (параметри
-  налаштовуються в UI)
-- Валідація: hold-out train/test split (налаштовується, 10–40%) **та**
-  опційна `KFold` крос-валідація (2–10 блоків) — обидві доступні одночасно
-- Модель зберігається через `joblib.dump` (`models/model.joblib` +
-  `models/meta.joblib` з метаданими ознак/метрик)
-
-## Розділення інтерфейсів (важливо)
-
-Три незалежні набори контролів, які НІКОЛИ не перетинаються:
-
-1. **Ознаки тренування** (сторінка «Тренування») — впливають лише на те, що
-   потрапляє в `ColumnTransformer` при наступному натисканні **Train Model**.
-2. **Параметри прогнозу** (сторінка «Прогноз») — значення конкретного об'єкта
-   для inference через уже натреновану модель.
-3. **Ознаки аналітики** (сторінка «Аналітика») — які колонки використовуються
-   для агрегації / sensitivity-аналізу поверх уже натренованої моделі.
-
-Зміна параметрів прогнозу чи аналітики **ніколи** не перезапускає тренування.
-
-## API (основні ендпоінти)
-
-| Метод | Шлях | Призначення |
+| Method | Path | Description |
 |---|---|---|
-| POST | `/api/data/generate` | згенерувати датасет |
-| GET  | `/api/data/columns` | список ознак (числові/категоріальні) |
-| GET  | `/api/eda/*` | overview / missing / outliers / correlation / pca |
-| GET  | `/api/eda/outliers/treatment` | порівняння: оригінал / видалення / обрізання |
-| GET  | `/api/eda/report` | статичний звіт Matplotlib + Seaborn (PNG) |
-| POST | `/api/train` | тренування моделі (features, model_type, params, test_size, cv_folds) |
-| GET  | `/api/model/status` | чи натренована модель + метадані |
-| POST | `/api/predict/single` | прогноз для одного об'єкта |
-| POST | `/api/predict/batch` | пакетний прогноз (upload CSV) |
-| GET  | `/api/predict/batch/export` | експорт CSV результатів |
-| GET  | `/api/analytics/actual-vs-predicted` | точки тестової вибірки |
-| POST | `/api/analytics/sensitivity/numeric` | числова sensitivity |
-| POST | `/api/analytics/sensitivity/categorical` | категоріальна sensitivity |
-| POST | `/api/analytics/aggregation` | агрегація по категорії |
-| GET  | `/api/analytics/aggregation/export` | експорт агрегації CSV |
+| POST | `/api/data/generate` | Generate a synthetic dataset |
+| GET | `/api/data/kaggle-presets` | List Kaggle presets |
+| POST | `/api/data/load-kaggle` | Load a Kaggle dataset (preset, URL or slug) |
+| POST | `/api/data/load-url` · `/api/data/upload` | Load a CSV by URL or file |
+| GET | `/api/data/columns` · `/api/data/sample` | Columns and data preview |
+| GET | `/api/eda/{overview,summary,missing,outliers,correlation,pca}` | Exploratory analysis |
+| GET | `/api/eda/outliers/treatment` | Compare outlier treatment strategies |
+| GET | `/api/eda/report` | Static Matplotlib/Seaborn report (PNG) |
+| POST | `/api/train` | Train a model (features, model type, params, test size, CV folds) |
+| GET | `/api/model/status` | Model status and metadata |
+| POST | `/api/predict/single` · `/api/predict/batch` | Single or batch prediction |
+| GET | `/api/predict/batch/export` | Export batch predictions to CSV |
+| GET | `/api/analytics/actual-vs-predicted` | Test-set points |
+| POST | `/api/analytics/sensitivity/{numeric,categorical}` | Sensitivity analysis |
+| POST | `/api/analytics/aggregation` | Aggregation by category (+ CSV export) |
 
-## Верифікація (виконано під час розробки)
+## CI
 
-- ✅ `python generate_data.py` — 20 000 рядків × 53 колонки
-- ✅ `pytest tests/` — 20/20 пройдено (генерація, тренування, CV, importance,
-  single/batch predict, numeric/categorical sensitivity, aggregation, EDA, PCA)
-- ✅ Тренування через API: RF, 60 дерев, `R²≈0.82`, `MAE≈$113k`, 3-fold CV узгоджений
-- ✅ Single/batch prediction, feature importance, aggregation, sensitivity —
-  усі ендпоінти перевірені через `curl`
-- ✅ `uvicorn app:app` запускається і обслуговує запити
+GitHub Actions (`.github/workflows/ci-project1.yml` in the repository root) runs the
+pytest suite, builds the frontend and builds the Docker images on every change to this
+project.
 
-## Стек
+## Limitations and next steps
 
-Python 3.11+, FastAPI, pandas, NumPy, scikit-learn, XGBoost, LightGBM,
-joblib, Matplotlib/Seaborn (статичний EDA-звіт),
-pytest · React 18, Vite, Plotly.js.
+- The 5–7% accuracy target on synthetic data is not reached yet (MAPE ≈ 11%).
+- Training on log(price), systematic hyperparameter search (Optuna), an XGBoost + LightGBM
+  ensemble, SHAP explanations and model versioning (MLflow).
