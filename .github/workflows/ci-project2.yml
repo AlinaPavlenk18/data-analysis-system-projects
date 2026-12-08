@@ -1,0 +1,62 @@
+name: Project 2 - Retail demand forecasting
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "project2_retail_demand_forecasting/**"
+      - ".github/workflows/ci-project2.yml"
+  pull_request:
+    paths:
+      - "project2_retail_demand_forecasting/**"
+      - ".github/workflows/ci-project2.yml"
+  workflow_dispatch:
+
+jobs:
+  backend-tests:
+    name: Backend tests (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: project2_retail_demand_forecasting/app_ml_rest_api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            project2_retail_demand_forecasting/app_ml_rest_api/requirements.txt
+            project2_retail_demand_forecasting/app_ml_rest_api/requirements-extra.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-extra.txt
+      - name: Run tests
+        run: pytest -v
+
+  frontend-build:
+    name: Frontend build (Vite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: project2_retail_demand_forecasting/app_ml_rest_api/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: project2_retail_demand_forecasting/app_ml_rest_api/frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  docker-build:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    needs: [backend-tests, frontend-build]
+    defaults:
+      run:
+        working-directory: project2_retail_demand_forecasting/app_ml_rest_api
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images with docker compose
+        run: docker compose build
