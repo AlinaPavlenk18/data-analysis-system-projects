@@ -1,7 +1,11 @@
 # Retail Demand Forecasting (Kaggle Favorita) — FastAPI + React
 
+Proof-of-concept demand forecasting system for a retail chain with automatic forecast updates and seasonal factors.
+
+**Stack:** Prophet · LightGBM · FastAPI · React (Vite) + Material UI + Recharts · Jupyter · Docker · pytest
+
 Hybrid forecasting: **Prophet** (trend + weekly/yearly seasonality + `promo`, `holiday`, `oil` regressors) as the base model,
-corrected by **LightGBM** on lag features (`lag_1/7/30`, `rolling_7/30`) with recursive multi-step forecasting.
+corrected by **LightGBM** on lag features (`lag_1/7/30`, `roll_7/30`, all computed with `shift(1)` so the current day never leaks) with recursive multi-step forecasting.
 If Prophet / LightGBM are not installed, the service falls back to a calendar-Ridge base model and sklearn GradientBoosting
 (shown on the "Система" tab and in `GET /model/info`).
 
@@ -21,7 +25,7 @@ app_ml_rest_api/
 ├── scripts/    make_demo_data.py
 ├── data/favorita/   train.csv, stores.csv, oil.csv, holidays_events.csv
 ├── models/     trained artifacts (<scope>.joblib, <scope>.json, history.jsonl)
-├── tests/      test_api.py, test_model_service.py
+├── tests/      test_api.py, test_data_store.py, test_model_service.py
 └── requirements.txt, requirements-extra.txt, pytest.ini, .env.example
 ```
 
@@ -87,7 +91,25 @@ curl -X POST localhost:8000/forecast -H 'Content-Type: application/json' -d '{"s
 `AUTO_RETRAIN_HOURS=N` starts a background loop in the API that retrains every saved scope every N hours on the current CSV
 (drop in newer data → forecasts refresh). Manual: `POST /retrain` or the button on the "Система" tab.
 
+## Results (hold-out 28 days, WAPE)
+| Scope | Seasonal naive | Prophet | **Hybrid** |
+|---|---|---|---|
+| All stores × all families | 7.72% | 8.13% | **6.60%** |
+| Store 44 × GROCERY I | 11.63% | — | **8.26%** |
+| Store 5 × BEVERAGES | 16.78% | 12.28% | 12.54% |
+| Store 19 × GROCERY I | 11.96% | 9.34% | 9.35% |
+| All stores × PRODUCE | **5.86%** | — | 7.28% |
+
+The hybrid is the most accurate in 3 of 6 scopes and is never worse than Prophet. For PRODUCE the seasonal
+naive forecast wins because of structural breaks in the history — this is why every training run reports
+the baseline next to the model.
+
+## CI
+GitHub Actions (`.github/workflows/ci-project2.yml` in the repository root) runs the pytest suite, builds the
+frontend and builds the Docker images on every change to this project.
+
 ## Notes / limitations
 * Future promotion is unknown: the forecast assumes the average of the last 28 days × `promo_multiplier` (what-if slider).
 * Interval = ±1.645σ of hold-out hybrid error (not Prophet's own interval).
+* LightGBM runs single-threaded (`n_jobs=1`): the series are small, and many OpenMP threads stall inside Docker.
 * Training runs synchronously inside the request (seconds per scope; "all × all" on full Favorita takes longer because the 3M-row CSV is loaded once on first use).
