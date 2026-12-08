@@ -1,0 +1,24 @@
+name: project2_retail_demand_forecasting
+
+services:
+  backend:
+    build: .
+    environment:
+      - BASE_BACKEND=auto
+      - AUTO_RETRAIN_HOURS=0
+      - CORS_ORIGINS=http://localhost:4173,http://localhost:5173
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data/favorita:/app/data/favorita   # Kaggle "Store Sales" CSV files
+      - ./models:/app/models                 # trained models persist here
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        - VITE_API_URL=http://localhost:8000
+    ports:
+      - "4173:4173"
+    depends_on:
+      - backend

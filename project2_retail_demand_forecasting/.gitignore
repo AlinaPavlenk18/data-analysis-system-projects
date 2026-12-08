@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Secrets
+.env
+
+# Kaggle dataset (download it yourself, see README) and trained models
+app_ml_rest_api/data/favorita/*
+!app_ml_rest_api/data/favorita/.gitkeep
+app_ml_rest_api/models/*
+!app_ml_rest_api/models/.gitkeep
+
+# Frontend
+node_modules/
+dist/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
