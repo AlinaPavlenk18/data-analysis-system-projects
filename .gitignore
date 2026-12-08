@@ -1,0 +1,15 @@
+reports/*.docx
+
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+.env
+node_modules/
+dist/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
