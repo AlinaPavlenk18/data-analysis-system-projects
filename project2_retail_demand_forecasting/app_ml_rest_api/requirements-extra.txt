@@ -1,0 +1,3 @@
+# Optional, recommended (the project falls back to sklearn models if they are not installed)
+prophet>=1.1.5
+lightgbm>=4.3
